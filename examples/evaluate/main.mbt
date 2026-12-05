@@ -9,6 +9,12 @@ fn main {
       { start: 0, end: 1, label: "a", },
       { start: 1, end: 4, label: "b", },
     ])
+    // Equal labels with an extra cut must still agree perfectly.
+    let refined = @tg.split_interval(reference, 0.3, "a", "a")
+    let same = @tg.agreement(reference, refined)
+    if same.kappa != Some(1.0) {
+      abort("equivalent partitions must agree")
+    }
     let result = @tg.agreement(reference, candidate)
     let boundaries = @tg.match_boundaries(reference, candidate, 1)
     let data = @tg.grid(0, 4, [reference, candidate])

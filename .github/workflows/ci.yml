@@ -33,6 +33,8 @@ jobs:
           moon check --deny-warn --target ${{ matrix.target }}
           moon test --deny-warn --target ${{ matrix.target }}
           moon build --deny-warn --target ${{ matrix.target }}
+      - name: Exact rational agreement and statistics oracle
+        run: python3 tools/agreement_oracle.py --target ${{ matrix.target }}
       - name: Four complete workflows
         run: |
           moon run examples/import --target ${{ matrix.target }}

@@ -1,6 +1,6 @@
 # MoonTextGrid
 
-纯 MoonBit 的 **Praat TextGrid 语言时间标注库**，模块为 `Zh666-lab/moontextgrid@0.2.1`，MIT 许可证。
+纯 MoonBit 的 **Praat TextGrid 语言时间标注库**，模块为 `Zh666-lab/moontextgrid@0.2.2`，MIT 许可证。
 
 语料维护者可以导入并规范化标注；媒体片段工具可以编辑、裁剪和拼接标注；语音训练与评估团队可以导出结构化数据、统计覆盖时长并比较两份标注。核心库只处理内存中的数据，不依赖音频、文件系统、Python 或外部服务。
 
@@ -18,6 +18,17 @@
 - 版本化 JSON 与六列记录 CSV 的完整导入导出，保留空点层和重名层。
 
 不支持 Praat 二进制 TextGrid、Latin-1/MacRoman、ELAN、音频处理、自动语音识别、强制对齐、图形编辑器或磁盘读写。可以在调用端使用任意 I/O 库读取文件，再交给 `parse_document_bytes`，或对已符合严格编辑模型的文件使用 `parse_bytes`。
+
+## 一致性指标的语义与精度
+
+`agreement` 按时间加权，而不是按区间条数计票。相邻同标签区间在计算前合并为语义连续段，因此只改变切分方式不改变结果。空字符串也是有效类别，不会被忽略。
+
+- `observed` 是同标签时长 / 总时长；`expected` 是各类别边际占比乘积之和。
+- 数学上 κ = (observed − expected) / (1 − expected)。实现使用等价的分歧时长公式，避免两项接近 1 时相减丢失有效数字；时长和混淆表采用补偿求和。
+- 完全一致且至少有两个类别时，`kappa` 为 `Some(1)`；两份标注始终为同一个单一标签时，κ 的分母为零，返回 `None`，而不是凭空报告 1。两个不同的常量标签返回 `Some(0)`。
+- 极端不均衡时，公开的 `Double` 型 observed/expected 可能都舍入为 1，但 κ 仍可有定义；不要用显示出的舍入值反算 κ。没有用 epsilon 把少数类别抹去，也没有把错误 κ 简单截断至合法范围。
+
+`python tools/agreement_oracle.py` 使用 Python 标准库 `Fraction` 的精确有理数和独立的两两交集算法，对照 613 组原创样本的混淆表、边际相关指标、κ、标签时长和覆盖率；该开发测试不增加库的运行时依赖。
 
 ## 环境与安装
 
@@ -41,9 +52,9 @@ moon version --all
 
 ```moonbit
 name = "demo/textgrid_consumer"
-version = "0.2.1"
+version = "0.2.2"
 import {
-  "Zh666-lab/moontextgrid@0.2.1",
+  "Zh666-lab/moontextgrid@0.2.2",
 }
 ```
 
@@ -156,6 +167,8 @@ moon build --deny-warn --target wasm-gc
 ```sh
 python -m pip install -r tools/oracle-requirements.txt
 python tools/differential.py
+# 不需要第三方 Python 包的精确数学对照（可加 --target js/wasm/native）
+python tools/agreement_oracle.py
 ```
 
 新增 [实际 Praat 引擎对照](docs/compatibility.md)：64 份文档/转换输出由 Praat 6.1.38 读取，32 份反向输出由 MoonBit 读取；通过 `tools/praat-requirements.txt` 安装测试依赖后运行 `python tools/praat_differential.py`。

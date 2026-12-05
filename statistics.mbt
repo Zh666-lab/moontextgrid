@@ -24,26 +24,35 @@ pub fn label_statistics(t : Tier) -> Array[LabelStat] raise GridError {
   validate_tier(t)
   let order : Array[String] = []
   let counts : Map[String, Int32] = Map([])
-  let durations : Map[String, Double] = Map([])
+  let durations : Map[String, TimeSum] = Map([])
+  let (a, b) = tier_bounds(t)
   let add = fn(label : String, duration : Double) {
     if !counts.contains(label) {
       order.push(label)
+      durations[label] = time_sum(b - a)
     }
     counts[label] = counts.get(label).unwrap_or(0) + 1
-    durations[label] = durations.get(label).unwrap_or(0.0) + duration
+    durations[label].add(duration)
   }
   match t {
-    Intervals(_, _, _, xs) =>
+    Intervals(_, _, _, xs) => {
+      // Entry counts reflect the original partition; time depends only on runs.
       for x in xs {
-        add(x.label, x.end - x.start)
+        add(x.label, 0.0)
       }
+      if coalesce(t) is Intervals(_, _, _, runs) {
+        for x in runs {
+          durations[x.label].add(x.end - x.start)
+        }
+      }
+    }
     Points(_, _, _, xs) =>
       for x in xs {
         add(x.label, 0)
       }
   }
   order.map(fn(label) {
-    { label, duration: durations[label], entries: counts[label], }
+    { label, duration: durations[label].total, entries: counts[label], }
   })
 }
 
@@ -55,14 +64,15 @@ pub fn summarize(t : Tier) -> TierSummary raise GridError {
   let (a, b) = tier_bounds(t)
   let mut entries = 0
   let mut labelled_entries = 0
-  let mut labelled_duration = 0.0
+  let labelled = time_sum(b - a)
   for s in label_statistics(t) {
     entries += s.entries
     if s.label != "" {
       labelled_entries += s.entries
-      labelled_duration += s.duration
+      labelled.add(s.duration)
     }
   }
+  let labelled_duration = labelled.total
   let coverage = labelled_duration / (b - a)
   {
     name: tier_name(t),
