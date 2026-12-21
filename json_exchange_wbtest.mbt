@@ -33,3 +33,26 @@ test "JSON exchange is bounded versioned and rejects duplicate keys" {
     },
   )
 }
+
+///|
+test "JSON nesting includes the root and ignores escaped string delimiters" {
+  let prefix = "{\"schema\":\"moontextgrid/1\",\"start\":0,\"end\":1,\"tiers\":[],\"meta\":"
+  let mut nested = "\"\\\"[[[[[[[[[[[[[[[[[[[[{}]\\\\\""
+  for _ in 0..<15 {
+    nested = "[" + nested + "]"
+  }
+  assert_eq(parse_json(prefix + nested + "}"), grid(0, 1, []))
+  assert_true(
+    fails(fn() raise GridError {
+      ignore(parse_json(prefix + "{\"child\":" + nested + "}}"))
+    }),
+  )
+  assert_true(
+    fails(fn() raise GridError { ignore(parse_json(prefix + "[}]}")) }),
+  )
+  assert_true(
+    fails(fn() raise GridError {
+      ignore(parse_json(prefix + "{\"a\":0,\"\\u0061\":1}}"))
+    }),
+  )
+}

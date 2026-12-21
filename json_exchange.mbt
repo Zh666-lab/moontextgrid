@@ -148,7 +148,8 @@ pub fn parse_json(
   guard limits.input_units > 0 && text.length() <= limits.input_units else {
     raise Invalid("JSON text budget exceeded")
   }
-  let j = @json.parse(text[:], max_nesting_depth=16, reject_duplicate_keys=true) catch {
+  check_json_depth(text)
+  let j = @json.parse(text[:], reject_duplicate_keys=true) catch {
     _ => raise Invalid("invalid JSON syntax")
   }
   from_json(j, limits~)
@@ -157,4 +158,30 @@ pub fn parse_json(
 ///|
 pub fn write_json(g : Grid) -> String raise GridError {
   to_json(g).stringify(indent=2)
+}
+
+///|
+// Keep the schema's 16-container budget independent of core's changing
+// default. Only count delimiters outside strings; core handles all syntax.
+fn check_json_depth(text : String) -> Unit raise GridError {
+  let mut depth = 0
+  let mut quoted = false
+  let mut escaped = false
+  for c in text.iter() {
+    if escaped {
+      escaped = false
+    } else if quoted && c == '\\' {
+      escaped = true
+    } else if c == '"' {
+      quoted = !quoted
+    } else if !quoted {
+      if c == '[' || c == '{' {
+        depth += 1
+        guard depth <= 16 else { raise Invalid("JSON nesting budget exceeded") }
+      } else if c == ']' || c == '}' {
+        depth -= 1
+        guard depth >= 0 else { raise Invalid("invalid JSON syntax") }
+      }
+    }
+  }
 }

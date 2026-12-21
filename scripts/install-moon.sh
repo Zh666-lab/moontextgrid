@@ -6,9 +6,9 @@ if [[ -e "$root" ]]; then echo 'Toolchain target already exists; refusing to ove
 mkdir -p "$root"
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
-curl --fail --location --retry 2 --connect-timeout 15 --max-time 240 'https://cli.moonbitlang.com/binaries/0.10.22%2B124d61d05/moonbit-linux-x86_64.tar.gz' -o "$work/moon.tar.gz"
-curl --fail --location --retry 2 --connect-timeout 15 --max-time 120 'https://cli.moonbitlang.com/cores/core-0.10.22%2B124d61d05.tar.gz' -o "$work/core.tar.gz"
-printf '%s  %s\n' 'aeb78ded1d5e25185ed788328cacef5e843a9ab923145523b7652e8d082f74fb' "$work/moon.tar.gz" 'a22977f3d346e4a189fe521b2d265b2fbb6c00e3ff80342246fb6f8f26c9f156' "$work/core.tar.gz" | sha256sum --check
+curl --fail --location --retry 2 --connect-timeout 15 --max-time 240 'https://cli.moonbitlang.com/binaries/1.0.0-rc2%2Bca74ebe6d/moonbit-linux-x86_64.tar.gz' -o "$work/moon.tar.gz"
+curl --fail --location --retry 2 --connect-timeout 15 --max-time 120 'https://cli.moonbitlang.com/cores/core-1.0.0-rc2%2Bca74ebe6d.tar.gz' -o "$work/core.tar.gz"
+printf '%s  %s\n' 'bfc70b6806cc3f4bee8a15ef5ead4b74f152982801168cee663de4cc77d2d4ca' "$work/moon.tar.gz" '34512ac4ba2847b4c372424dd068baf82a862a7c103bedac259f5b977cff8b64' "$work/core.tar.gz" | sha256sum --check
 tar -xzf "$work/moon.tar.gz" -C "$root"
 # Archived executables may lack their execute bit; normalize only known tools.
 for tool in moon moonc moonrun mooncake moonfmt mooninfo moon-wasm-opt moon-cove-report moon_cove_report moonc-prove moon-cram moondoc moon-lsp moon-ide internal/tcc; do
@@ -20,4 +20,6 @@ root="$(cd "$root" && pwd)"
 export MOON_HOME="$root" MOON_TOOLCHAIN_ROOT="$root"
 export PATH="$root/bin:$PATH"
 moon version --all
+moonc -v | grep -F '1.0.0-rc2+ca74ebe6d'
+grep -F 'version = "1.0.0-rc2+ca74ebe6d"' "$root/lib/core/moon.mod"
 (cd "$root/lib/core" && moon bundle --all)

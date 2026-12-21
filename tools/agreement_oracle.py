@@ -154,7 +154,7 @@ def main():
                     shutil.copyfile(f, root / f.name)
             probe = root / 'probe'
             probe.mkdir()
-        (probe / 'moon.pkg').write_text('import { "Zh666-lab/moontextgrid" @tg, }\noptions("is-main": true)\n')
+        (probe / 'moon.pkg').write_text('import { "Zh666-lab/moontextgrid" @tg, }\npkgtype(kind: "executable")\n')
         inputs = '[' + ',\n'.join(json.dumps(json.dumps(g, ensure_ascii=False), ensure_ascii=False) for g in cases) + ']'
         (probe / 'main.mbt').write_text(PROBE.replace('INPUTS', inputs), encoding='utf-8')
         command = ['moon', 'run', '.' if args.published else 'probe', '--deny-warn', '--target', args.target]

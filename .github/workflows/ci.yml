@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Install verified MoonBit 0.10.22 and matching core
+      - name: Install verified MoonBit 1.0.0-rc2 and matching core
         run: |
           bash scripts/install-moon.sh "$RUNNER_TEMP/moontextgrid-toolchain"
           echo "MOON_HOME=$RUNNER_TEMP/moontextgrid-toolchain" >> "$GITHUB_ENV"
@@ -40,7 +40,9 @@ jobs:
           moon run examples/import --target ${{ matrix.target }}
           moon run examples/clips --target ${{ matrix.target }}
           moon run examples/evaluate --target ${{ matrix.target }}
-          moon run examples/compatibility --target ${{ matrix.target }}
+          result="$(moon run examples/compatibility --target ${{ matrix.target }})"
+          printf '%s\n' "$result"
+          grep -Fx 'compatibility: preserved=true changes=3 edited_intervals=4' <<< "$result"
       - name: Independent TextGridTools interoperability
         if: matrix.target == 'wasm-gc'
         run: |

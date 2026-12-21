@@ -18,8 +18,12 @@ fn main {
       println("\{change.to_repr()}")
     }
     println("OUTPUT\n" + output)
-    let _ = @tg.parse_text(output)
-    println("compatibility: preserved=true changes=3 edited_intervals=4")
+    let restored = @tg.parse_text(output)
+    let unchanged = @tg.parse_document(preserved) == doc
+    let entries = @tg.entry_count(restored.tiers[0])
+    println(
+      "compatibility: preserved=\{unchanged} changes=\{result.changes.length()} edited_intervals=\{entries}",
+    )
   } catch {
     e => abort("\{e.to_repr()}")
   }
