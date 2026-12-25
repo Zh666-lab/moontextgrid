@@ -1,6 +1,6 @@
 # MoonTextGrid
 
-纯 MoonBit 的 **Praat TextGrid 语言时间标注库**，模块为 `Zh666-lab/moontextgrid@0.2.4`，MIT 许可证。
+纯 MoonBit 的 **Praat TextGrid 语言时间标注库**，模块为 `Zh666-lab/moontextgrid@0.2.5`，MIT 许可证。
 
 语料维护者可以导入并规范化标注；媒体片段工具可以编辑、裁剪和拼接标注；语音训练与评估团队可以导出结构化数据、统计覆盖时长并比较两份标注。核心库只处理内存中的数据，不依赖音频、文件系统、Python 或外部服务。
 
@@ -19,16 +19,20 @@
 
 不支持 Praat 二进制 TextGrid、Latin-1/MacRoman、ELAN、音频处理、自动语音识别、强制对齐、图形编辑器或磁盘读写。可以在调用端使用任意 I/O 库读取文件，再交给 `parse_document_bytes`，或对已符合严格编辑模型的文件使用 `parse_bytes`。
 
+**交给 Praat 前请检查标签**：本库保留嵌入的 NUL、CR 和 CRLF；实测 Praat 6.1.38 读取再另存时会删除 NUL，并将 CR、CRLF 变为 LF。前导 U+FEFF 的查询与另存结果也可能不同。详见[兼容性说明](docs/compatibility.md)。
+
 ## 一致性指标的语义与精度
 
 `agreement` 按时间加权，而不是按区间条数计票。相邻同标签区间在计算前合并为语义连续段，因此只改变切分方式不改变结果。空字符串也是有效类别，不会被忽略。
 
 - `observed` 是同标签时长 / 总时长；`expected` 是各类别边际占比乘积之和。
-- 数学上 κ = (observed − expected) / (1 − expected)。实现使用等价的分歧时长公式，避免两项接近 1 时相减丢失有效数字；时长和混淆表采用补偿求和。
+- 数学上 κ = (observed − expected) / (1 − expected)。设总时长为 D、匹配时长为 M、两侧同名标签时长的乘积之和为 E。实现按输入 `Double` 的二进制值精确累计时长和乘积，由 `(M × D − E) / (D² − E)` 直接求 κ，只在返回结果时舍入。
 - 完全一致且至少有两个类别时，`kappa` 为 `Some(1)`；两份标注始终为同一个单一标签时，κ 的分母为零，返回 `None`，而不是凭空报告 1。两个不同的常量标签返回 `Some(0)`。
 - 极端不均衡时，公开的 `Double` 型 observed/expected 可能都舍入为 1，但 κ 仍可有定义；不要用显示出的舍入值反算 κ。没有用 epsilon 把少数类别抹去，也没有把错误 κ 简单截断至合法范围。
 
-`python tools/agreement_oracle.py` 使用 Python 标准库 `Fraction` 的精确有理数和独立的两两交集算法，对照 613 组原创样本的混淆表、边际相关指标、κ、标签时长和覆盖率；该开发测试不增加库的运行时依赖。
+`summarize` 直接用有标签区间的精确总时长计算覆盖率，不再相加已经舍入的各标签时长。全标注区间层的覆盖率为 1，点层为 0。极短空白仍可能在最终 `Double` 中不可见；如需确认没有空标签，请比较 `labelled_entries` 与 `entries`。`longest_intervals` 按端点的精确差值排序，仅真正等长时保留原顺序。
+
+`python tools/agreement_oracle.py` 使用 Python 标准库 `Fraction` 的精确有理数和独立的两两交集算法，逐项核对 745 组原创样本的输入、混淆表、边际相关指标、κ、标签时长、覆盖率和最长区间顺序；该开发测试不增加库的运行时依赖。
 
 ## 环境与安装
 
@@ -54,7 +58,7 @@ moon version --all
 name = "demo/textgrid_consumer"
 version = "0.1.0"
 import {
-  "Zh666-lab/moontextgrid@0.2.4",
+  "Zh666-lab/moontextgrid@0.2.5",
 }
 ```
 

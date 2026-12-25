@@ -57,3 +57,15 @@ python tools/praat_differential.py
 此依赖仅供测试，运行库仍为纯 MoonBit。生成向量用 `--generate`，通常验证不会修改源文件。四后端 CI 均执行文档桥接测试与可运行编辑示例，wasm-gc 额外运行实际 Praat 引擎对照。
 
 依据：[Praat 官方 TextGrid 格式说明第 6、7 节](https://www.fon.hum.uva.nl/praat/manual/TextGrid_file_formats.html)、[Parselmouth](https://github.com/YannickJadoul/Parselmouth)。二进制 TextGrid、旧式 Latin-1/MacRoman 自动识别、声学处理仍不在本版本范围内。
+
+## 特殊标签的跨工具保真
+
+本库不会静默替换标签。长短文本、JSON、CSV、UTF-8 和 UTF-16BE 往返测试覆盖了以下字符。另用 Parselmouth 0.4.6 内的 Praat 6.1.38 读入并另存短格式，得到：
+
+|输入（转义表示）|Praat 另存后|
+|---|---|
+|`a\0b`（嵌入 NUL）|`ab`|
+|`a\rb`、`a\r\nb`|`a\nb`|
+|`\uFEFFfirst`|前导 U+FEFF 仍在；仅用标签查询接口可能看不到它|
+
+如标签必须逐字符保真，请在交给外部工具前检查这些字符，留存原件，并比较另存后重新解析的标签。是否规范化由调用者决定。可用上面的 `python tools/praat_differential.py` 复测这四例；这是所测版本的行为，不推广到所有 Praat 版本。

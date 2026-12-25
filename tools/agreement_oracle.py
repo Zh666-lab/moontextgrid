@@ -66,7 +66,21 @@ def vectors():
         yield model(r, h)
         yield model(h, r)
         yield model(r, [[0., end, 'a']])
-    # Repeated disjoint occurrences test cell/marginal compensated summation.
+    # Extremely rare classes in a larger domain. Dividing each overlap by
+    # the domain first can quantize the two weights in different directions.
+    tick = math.ulp(0.)
+    for end in [.7, .75, .8, .6, .5, 1., 2.]:
+        for step in [1, 2, 3, 4, 5, 6, 9, 15, 30]:
+            r = partition([0., tick, end], 'ab')
+            h = partition([0., tick * step, end], 'ab')
+            yield model(r, h)
+            yield model(h, r)
+    # Differences that look tied after binary64 subtraction; true ties must
+    # remain stable. Include full and partial coverage with multiple labels.
+    for times in [[1e-17, 1., 2.], [-2., -1., -1e-17], [0., .05, .21],
+                  [-tick, 0., tick], [-1e308, -tick, 0.], [0., 1., 2.]]:
+        yield model(partition(times, 'ab'), partition(times, ['a', '']))
+    # Repeated disjoint occurrences test cell/marginal summation.
     times = [i / 1000 for i in range(1001)]
     r = partition(times, ['a' if i % 2 else '' for i in range(1000)])
     h = partition(times, ['a' if i % 3 else 'b' for i in range(1000)])
@@ -78,7 +92,7 @@ def oracle(g):
     duration = F(g['end']) - F(g['start'])
     cells = defaultdict(F)
     # Deliberately quadratic cartesian intersections: no production sweep,
-    # coalescing, compensated sum, prefix algorithm or float kappa formula.
+    # coalescing, integer time accumulator or cleared-denominator formula.
     for a, b, x in r:
         for c, d, y in h:
             overlap = min(F(b), F(d)) - max(F(a), F(c))
@@ -107,6 +121,9 @@ fn main {
       let a = @tg.agreement(g.tiers[0], g.tiers[1])
       println(Json::object({
         "input": @tg.to_json(g),
+        "longest": Json::array(g.tiers.map(fn(t) raise @tg.GridError {
+          Json::array(@tg.longest_intervals(t, 5).map(fn(x) { Json::number(x.start) }))
+        })),
         "summary": Json::array(g.tiers.map(fn(t) raise @tg.GridError {
           let summary = @tg.summarize(t)
           Json::array([Json::number(summary.labelled_duration), Json::number(summary.coverage),
@@ -163,11 +180,17 @@ def main():
             raise RuntimeError(result.stdout + result.stderr)
         if args.dump:
             args.dump.write_text(result.stdout, encoding='utf-8')
-        rows = [json.loads(line) for line in result.stdout.splitlines()]
+        rows = [json.loads(line, parse_int=float) for line in result.stdout.splitlines()]
         assert len(rows) == len(cases), (len(rows), len(cases))
         for i, row in enumerate(rows):
-            want, cells = oracle(row['input'])
-            for t, (labelled, coverage, statistics) in zip(row['input']['tiers'], row['summary']):
+            assert row['input'] == cases[i], (i, 'input changed', row['input'], cases[i])
+            want, cells = oracle(cases[i])
+            assert len(row['longest']) == len(row['summary']) == 2, i
+            for tier, ranked in zip(cases[i]['tiers'], row['longest']):
+                entries = [e for e in tier['entries'] if e[2]]
+                ordered = sorted(entries, key=lambda e: F(e[0]) - F(e[1]))
+                assert ranked == [e[0] for e in ordered[:5]], (i, 'rank', ranked)
+            for t, (labelled, coverage, statistics) in zip(cases[i]['tiers'], row['summary']):
                 ds, ns = defaultdict(F), defaultdict(int)
                 for a, b, label in t['entries']:
                     ds[label] += F(b) - F(a)
@@ -175,11 +198,11 @@ def main():
                 duration = F(t['end']) - F(t['start'])
                 covered = sum((d for label, d in ds.items() if label), F(0))
                 assert 0 <= coverage <= 1, (i, 'coverage bounds', coverage)
-                assert math.isclose(labelled, float(covered), rel_tol=2e-12, abs_tol=5e-324), (i, 'labelled_duration')
-                assert math.isclose(coverage, float(covered / duration), rel_tol=2e-12, abs_tol=1e-14), (i, 'coverage')
+                assert labelled == float(covered), (i, 'labelled_duration')
+                assert coverage == float(covered / duration), (i, 'coverage')
                 assert [label for label, _, _ in statistics] == list(ds), i
                 for label, d, n in statistics:
-                    assert n == ns[label] and math.isclose(d, float(ds[label]), rel_tol=2e-12, abs_tol=5e-324), (i, 'statistics', label)
+                    assert n == ns[label] and d == float(ds[label]), (i, 'statistics', label)
 
             for key, value in want.items():
                 got = row[key]
@@ -187,14 +210,14 @@ def main():
                     assert got is None, (i, key, got, value)
                 else:
                     assert got is not None and math.isfinite(got), (i, key, got, value)
-                    assert math.isclose(got, float(value), rel_tol=2e-12, abs_tol=1e-14 if key in ['observed','expected','kappa'] else 5e-324), (i, key, got, float(value))
+                    assert got == float(value), (i, key, got, float(value))
             actual = {(x, y): d for x, y, d in row['confusion']}
             assert len(actual) == len(row['confusion']) and actual.keys() == cells.keys(), i
             for pair, value in cells.items():
-                assert math.isclose(actual[pair], float(value), rel_tol=2e-12, abs_tol=5e-324), (i, pair)
+                assert actual[pair] == float(value), (i, pair)
             assert 0 <= row['observed'] <= 1 and 0 <= row['expected'] <= 1, i
             if row['kappa'] is not None:
-                assert -1 - 1e-14 <= row['kappa'] <= 1, i
+                assert -1 <= row['kappa'] <= 1, i
         print(json.dumps(dict(oracle='Python Fraction exact rational, quadratic intersection', cases=len(rows), target=args.target, published=args.published, status='PASS')))
 
 

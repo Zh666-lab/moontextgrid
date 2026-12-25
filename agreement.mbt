@@ -18,21 +18,11 @@ pub(all) struct Agreement {
 }
 
 ///|
-// Compute x*y/duration without overflowing x*y or first underflowing x/duration.
-fn agreement_product(x : Double, y : Double, duration : Double) -> Double {
-  if x < y {
-    x * (y / duration)
-  } else {
-    y * (x / duration)
-  }
-}
-
-///|
 /// Time-weighted categorical agreement over identical domains, including silence.
 /// Adjacent equal labels are one semantic run, regardless of interval splitting.
 /// Kappa is None only when both tiers have the same single constant label.
 /// Near chance=1, displayed observed/expected can round to 1; kappa is computed
-/// from disagreement measures, not by subtracting those rounded probabilities.
+/// from exact measures, not by subtracting those rounded probabilities.
 pub fn agreement(
   reference : Tier,
   hypothesis : Tier,
@@ -45,77 +35,54 @@ pub fn agreement(
   guard tier_bounds(hypothesis) == (a, b) else {
     raise Invalid("agreement domains differ")
   }
-  let duration = b - a
-  // Enlarge sub-unit measures before marginal products: a subnormal domain
-  // must not quantize chance disagreement down to a few representable ticks.
-  // Do not shrink large domains: their smallest real categories must survive.
-  let weight_scale = if duration < 1.0 { duration } else { 1.0 }
-  let weight_duration = duration / weight_scale
-  let reference_counts : Map[String, TimeSum] = Map([])
-  let hypothesis_counts : Map[String, TimeSum] = Map([])
-  let cells : Map[(String, String), TimeSum] = Map([])
+  let total = measure(a, b)
+  let zero = dyadic(0)
+  let reference_counts : Map[String, Dyadic] = Map([])
+  let hypothesis_counts : Map[String, Dyadic] = Map([])
+  let cells : Map[(String, String), Dyadic] = Map([])
   let order : Array[(String, String)] = []
-  let labels : Array[String] = []
-  let matching = time_sum(duration)
-  let mismatching = time_sum(weight_duration)
+  let mut matching = zero
   for x in overlaps(reference, hypothesis) {
-    let d = x.end - x.start
-    for label in [x.left, x.right] {
-      if !reference_counts.contains(label) {
-        labels.push(label)
-        reference_counts[label] = time_sum(weight_duration)
-        hypothesis_counts[label] = time_sum(weight_duration)
-      }
-    }
-    let weight = d / weight_scale
-    reference_counts[x.left].add(weight)
-    hypothesis_counts[x.right].add(weight)
+    let d = measure(x.start, x.end)
+    reference_counts[x.left] = reference_counts
+      .get(x.left)
+      .unwrap_or(zero)
+      .plus(d)
+    hypothesis_counts[x.right] = hypothesis_counts
+      .get(x.right)
+      .unwrap_or(zero)
+      .plus(d)
     if x.left == x.right {
-      matching.add(d)
-    } else {
-      mismatching.add(weight)
+      matching = matching.plus(d)
     }
     let pair = (x.left, x.right)
     if !cells.contains(pair) {
       order.push(pair)
-      cells[pair] = time_sum(duration)
     }
-    cells[pair].add(d)
+    cells[pair] = cells.get(pair).unwrap_or(zero).plus(d)
   }
-  let chance_matching = time_sum(1.0)
-  let chance_mismatching = time_sum(weight_duration)
-  let prefix_reference = time_sum(weight_duration)
-  let prefix_hypothesis = time_sum(weight_duration)
-  // All off-diagonal marginal products in O(number of labels), without 1-pe.
-  // Prefix products count each ordered unequal-label pair exactly once.
-  for label in labels {
-    let r = reference_counts[label].total
-    let h = hypothesis_counts[label].total
-    chance_matching.add(r / weight_duration * (h / weight_duration))
-    chance_mismatching.add(
-      agreement_product(r, prefix_hypothesis.total, weight_duration),
-    )
-    chance_mismatching.add(
-      agreement_product(h, prefix_reference.total, weight_duration),
-    )
-    prefix_reference.add(r)
-    prefix_hypothesis.add(h)
+  // Clear both probability denominators before subtraction:
+  // kappa = (matching * total - chance) / (total^2 - chance).
+  let mut chance = zero
+  for label, r in reference_counts {
+    if hypothesis_counts.get(label) is Some(h) {
+      chance = chance.plus(r.times(h))
+    }
   }
-  let matching_duration = if mismatching.total == 0.0 {
-    duration
-  } else {
-    matching.total
-  }
-  let observed = matching_duration / duration
-  let expected = chance_matching.total
-  let kappa = if labels.length() == 1 {
+  let square = total.times(total)
+  let denominator = square.minus(chance)
+  let kappa = if denominator.m == 0N {
     None
   } else {
-    Some(1.0 - mismatching.total / chance_mismatching.total)
+    Some(matching.times(total).minus(chance).ratio(denominator))
   }
+  let duration = total.rounded()
+  let matching_duration = matching.rounded()
+  let observed = matching.ratio(total)
+  let expected = chance.ratio(square)
   let confusion = order.map(fn(pair) {
     let (r, h) = pair
-    { reference: r, hypothesis: h, duration: cells[pair].total, }
+    { reference: r, hypothesis: h, duration: cells[pair].rounded(), }
   })
   { duration, matching_duration, observed, expected, kappa, confusion, }
 }

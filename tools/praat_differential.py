@@ -108,6 +108,17 @@ def main():
                     text = read_text(target)
                     reference_inputs.append(text)
                     generated.append('test "Praat independent weak %s %s" {\n  assert_eq(parse_document(%s), %s)\n}' % (k, style, json.dumps(text, ensure_ascii=False), moon_literal(model)))
+        # Probe read + save, not just the label-query interface: it may hide
+        # an initial FEFF even when the file retains it. Write bytes so the
+        # host OS cannot translate the very newlines being tested.
+        for label, saved in [('a\0b', 'ab'), ('a\rb', 'a\nb'), ('a\r\nb', 'a\nb'),
+                             ('\ufefffirst', '\ufefffirst')]:
+            text = 'File type = "ooTextFile"\nObject class = "TextGrid"\n\n'
+            text += '0 1 <exists> 1 "IntervalTier" "w" 0 1 1 0 1 "' + label + '"\n'
+            source.write_bytes(text.encode('utf8'))
+            parselmouth.read(str(source)).save_as_short_text_file(str(short))
+            assert short_model(read_text(short))[2][0][4][0][2] == saved, repr(label)
+        print('Praat label normalization: 4 PASS')
     target = ROOT / 'praat_oracle_wbtest.mbt'
     source = '\n\n'.join(generated) + '\n'
     if args.generate:

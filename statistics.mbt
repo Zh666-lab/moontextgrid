@@ -24,35 +24,27 @@ pub fn label_statistics(t : Tier) -> Array[LabelStat] raise GridError {
   validate_tier(t)
   let order : Array[String] = []
   let counts : Map[String, Int32] = Map([])
-  let durations : Map[String, TimeSum] = Map([])
-  let (a, b) = tier_bounds(t)
-  let add = fn(label : String, duration : Double) {
+  let zero = dyadic(0)
+  let durations : Map[String, Dyadic] = Map([])
+  let add = fn(label : String, duration : Dyadic) {
     if !counts.contains(label) {
       order.push(label)
-      durations[label] = time_sum(b - a)
     }
     counts[label] = counts.get(label).unwrap_or(0) + 1
-    durations[label].add(duration)
+    durations[label] = durations.get(label).unwrap_or(zero).plus(duration)
   }
   match t {
-    Intervals(_, _, _, xs) => {
-      // Entry counts reflect the original partition; time depends only on runs.
+    Intervals(_, _, _, xs) =>
       for x in xs {
-        add(x.label, 0.0)
+        add(x.label, measure(x.start, x.end))
       }
-      if coalesce(t) is Intervals(_, _, _, runs) {
-        for x in runs {
-          durations[x.label].add(x.end - x.start)
-        }
-      }
-    }
     Points(_, _, _, xs) =>
       for x in xs {
-        add(x.label, 0)
+        add(x.label, zero)
       }
   }
   order.map(fn(label) {
-    { label, duration: durations[label].total, entries: counts[label], }
+    { label, duration: durations[label].rounded(), entries: counts[label], }
   })
 }
 
@@ -62,18 +54,30 @@ pub fn label_statistics(t : Tier) -> Array[LabelStat] raise GridError {
 pub fn summarize(t : Tier) -> TierSummary raise GridError {
   validate_tier(t)
   let (a, b) = tier_bounds(t)
-  let mut entries = 0
+  // Do not sum already-rounded per-label totals, even for partial coverage.
   let mut labelled_entries = 0
-  let labelled = time_sum(b - a)
-  for s in label_statistics(t) {
-    entries += s.entries
-    if s.label != "" {
-      labelled_entries += s.entries
-      labelled.add(s.duration)
+  let mut labelled = dyadic(0)
+  let entries = match t {
+    Intervals(_, _, _, xs) => {
+      for x in xs {
+        if x.label != "" {
+          labelled_entries += 1
+          labelled = labelled.plus(measure(x.start, x.end))
+        }
+      }
+      xs.length()
+    }
+    Points(_, _, _, xs) => {
+      for x in xs {
+        if x.label != "" {
+          labelled_entries += 1
+        }
+      }
+      xs.length()
     }
   }
-  let labelled_duration = labelled.total
-  let coverage = labelled_duration / (b - a)
+  let labelled_duration = labelled.rounded()
+  let coverage = labelled.ratio(measure(a, b))
   {
     name: tier_name(t),
     duration: b - a,
@@ -82,6 +86,25 @@ pub fn summarize(t : Tier) -> TierSummary raise GridError {
     labelled_duration,
     coverage,
   }
+}
+
+///|
+// FastTwoSum for end + (-start), with the larger magnitude first. Both
+// inputs and the rounded span are finite by validation. Compare the part
+// lost in the subtraction only if the rounded spans tie.
+fn length_residual(x : Interval, span : Double) -> Double {
+  if x.end.abs() >= x.start.abs() {
+    -x.start - (span - x.end)
+  } else {
+    x.end - (span + x.start)
+  }
+}
+
+///|
+fn longer(x : Interval, y : Interval) -> Bool {
+  let a = x.end - x.start
+  let b = y.end - y.start
+  a > b || (a == b && length_residual(x, a) > length_residual(y, b))
 }
 
 ///|
@@ -102,11 +125,15 @@ pub fn longest_intervals(
       let out : Array[Interval] = []
       for x in xs {
         if (include_empty || x.label != "") && limit > 0 {
-          let mut position = out.length()
-          for j, y in out {
-            if x.end - x.start > y.end - y.start {
-              position = j
-              break
+          // Upper bound inserts after true ties, preserving original order.
+          let mut position = 0
+          let mut hi = out.length()
+          while position < hi {
+            let mid = (position + hi) / 2
+            if longer(x, out[mid]) {
+              hi = mid
+            } else {
+              position = mid + 1
             }
           }
           if position < limit {
