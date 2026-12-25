@@ -80,11 +80,11 @@ pub fn match_points(
         k / ys.length().to_double()
       }
       let recall = if xs.is_empty() { 0.0 } else { k / xs.length().to_double() }
-      let f1 = if precision + recall == 0 {
-        0.0
-      } else {
-        2 * precision * recall / (precision + recall)
-      }
+      // Use exact counts: recombining rounded precision and recall can
+      // turn 3 matches out of 3 and 5 events into a score below 0.75.
+      // Convert before adding so even two large Int32 counts cannot overflow.
+      let total = xs.length().to_double() + ys.length().to_double()
+      let f1 = if total == 0 { 0.0 } else { 2 * k / total }
       {
         matches,
         reference_count: xs.length(),
