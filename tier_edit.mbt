@@ -53,23 +53,20 @@ pub fn remove_tier(g : Grid, index : Int32) -> Grid raise GridError {
 }
 
 ///|
-/// Apply label mapping to intervals or points; callback side effects belong to caller.
+/// Map a validated snapshot in order. Callback effects on the caller's tier
+/// are not rolled back and cannot change the entries still to be mapped.
 pub fn map_labels(t : Tier, f : (String) -> String) -> Tier raise GridError {
   validate_tier(t)
-  match t {
-    Intervals(n, a, b, xs) =>
-      interval_tier(
-        n,
-        a,
-        b,
-        xs.map(fn(x) { { start: x.start, end: x.end, label: f(x.label), } }),
-      )
-    Points(n, a, b, xs) =>
-      point_tier(
-        n,
-        a,
-        b,
-        xs.map(fn(x) { { time: x.time, label: f(x.label), } }),
-      )
+  let out = copy_tier(t)
+  match out {
+    Intervals(_, _, _, xs) =>
+      for i, x in xs {
+        xs[i] = { ..x, label: f(x.label), }
+      }
+    Points(_, _, _, xs) =>
+      for i, x in xs {
+        xs[i] = { ..x, label: f(x.label), }
+      }
   }
+  out
 }

@@ -1,6 +1,6 @@
 # MoonTextGrid
 
-纯 MoonBit 的 **Praat TextGrid 语言时间标注库**，模块为 `Zh666-lab/moontextgrid@0.2.6`，MIT 许可证。
+纯 MoonBit 的 **Praat TextGrid 语言时间标注库**，模块为 `Zh666-lab/moontextgrid@0.2.7`，MIT 许可证。
 
 语料维护者可以导入并规范化标注；媒体片段工具可以编辑、裁剪和拼接标注；语音训练与评估团队可以导出结构化数据、统计覆盖时长并比较两份标注。核心库只处理内存中的数据，不依赖音频、文件系统、Python 或外部服务。
 
@@ -58,7 +58,7 @@ moon version --all
 name = "demo/textgrid_consumer"
 version = "0.1.0"
 import {
-  "Zh666-lab/moontextgrid@0.2.6",
+  "Zh666-lab/moontextgrid@0.2.7",
 }
 ```
 

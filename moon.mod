@@ -1,6 +1,6 @@
 name = "Zh666-lab/moontextgrid"
 
-version = "0.2.6"
+version = "0.2.7"
 
 readme = "README.md"
 
