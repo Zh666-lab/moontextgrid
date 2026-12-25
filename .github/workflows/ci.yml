@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Install verified MoonBit 1.0.0-rc2 and matching core
+      - name: Install verified MoonBit 1.0.0-rc3 and matching core
         run: |
           bash scripts/install-moon.sh "$RUNNER_TEMP/moontextgrid-toolchain"
           echo "MOON_HOME=$RUNNER_TEMP/moontextgrid-toolchain" >> "$GITHUB_ENV"
@@ -35,6 +35,8 @@ jobs:
           moon build --deny-warn --target ${{ matrix.target }}
       - name: Exact rational agreement and statistics oracle
         run: python3 tools/agreement_oracle.py --target ${{ matrix.target }}
+      - name: Exact binary64 timeline oracle
+        run: python3 tools/timeline_oracle.py --target ${{ matrix.target }}
       - name: Four complete workflows
         run: |
           moon run examples/import --target ${{ matrix.target }}

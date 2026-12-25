@@ -30,7 +30,7 @@ fn tokenize(text : String, limits : Limits) -> Array[Token] raise GridError {
   let mut i = 0
   while i < text.length() {
     let c = text[i]
-    if c == 33 {
+    if c == 33 && (i == 0 || whitespace(text[i - 1])) {
       while i < text.length() && text[i] != 10 && text[i] != 13 {
         i += 1
       }
@@ -61,17 +61,32 @@ fn tokenize(text : String, limits : Limits) -> Array[Token] raise GridError {
       }
       out.push({ text: b.to_string(), quoted: true, })
     } else if (i == 0 || whitespace(text[i - 1])) &&
-      (numeric_char(c) || c == 60) {
+      (
+        (c >= 48 && c <= 57) ||
+        c == 43 ||
+        c == 45 ||
+        c == 60 ||
+        (
+          c == 46 &&
+          i + 1 < text.length() &&
+          text[i + 1] >= 48 &&
+          text[i + 1] <= 57
+        )
+      ) {
+      // Exponent letters only have meaning inside a number. A display
+      // label such as `e` or `...` is not itself a numeric token.
       let start = i
       while i < text.length() && !whitespace(text[i]) {
+        guard c == 60 || numeric_char(text[i]) else {
+          raise Invalid("invalid numeric token")
+        }
         i += 1
       }
       let word = text[start:i].to_owned()
-      if word == "<exists>" ||
-        word == "<absent>" ||
-        word.iter().all(fn(ch) { numeric_char(ch.to_int().to_uint16()) }) {
-        out.push({ text: word, quoted: false, })
+      guard c != 60 || word == "<exists>" || word == "<absent>" else {
+        raise Invalid("unexpected enumeration")
       }
+      out.push({ text: word, quoted: false, })
     } else {
       i += 1
     }
@@ -112,7 +127,24 @@ fn Reader::number(self : Reader) -> Double raise GridError {
   let x = @string.parse_double(t.text[:]) catch {
     _ => raise Invalid("invalid time number")
   }
+  validate_time_literal(x, t.text)
+}
+
+///|
+// A nonzero mantissa rounded to zero can turn an event into a seam point.
+// Do not mistake exponent digits in an actual zero (0e-400) for the mantissa.
+fn validate_time_literal(x : Double, s : String) -> Double raise GridError {
   guard finite(x) else { raise Invalid("nonfinite time") }
+  if x == 0 {
+    for c in s.iter() {
+      if c == 'e' || c == 'E' {
+        break
+      }
+      if c >= '1' && c <= '9' {
+        raise Invalid("nonzero timestamp underflow")
+      }
+    }
+  }
   x
 }
 

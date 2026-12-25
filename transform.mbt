@@ -1,6 +1,6 @@
 ///|
-/// Apply an increasing affine map around a chosen origin.
-/// Finite overflow and precision-induced collapsed intervals are rejected.
+/// Apply origin + (time - origin) * factor + offset, rounding only the result.
+/// Reject overflow and distinct source times that coincide after rounding.
 pub fn affine(
   g : Grid,
   origin : Double,
@@ -11,37 +11,17 @@ pub fn affine(
   guard finite(origin) && finite(factor) && factor > 0 && finite(offset) else {
     raise Invalid("invalid affine parameters")
   }
-  let f = fn(t : Double) {
-    // For unit scale the origin cancels exactly. Subtracting and adding a
-    // large origin first can destroy a small timestamp, even for the identity.
-    if factor == 1.0 {
-      t + offset
-    } else {
-      origin + (t - origin) * factor + offset
-    }
+  if factor == 1 {
+    return map_timeline(g, fn(t) { t + offset })
   }
-  let a = f(g.start)
-  let b = f(g.end)
-  span(a, b)
-  let tiers : Array[Tier] = []
-  for t in g.tiers {
-    match t {
-      Intervals(n, _, _, xs) =>
-        tiers.push(
-          interval_tier(
-            n,
-            a,
-            b,
-            xs.map(fn(x) {
-              { start: f(x.start), end: f(x.end), label: x.label, }
-            }),
-          ),
-        )
-      Points(n, _, _, xs) =>
-        tiers.push(map_point_times(n, xs, g.start, g.end, a, b, f))
-    }
+  if origin == 0 && offset == 0 {
+    return map_timeline(g, fn(t) { t * factor })
   }
-  grid(a, b, tiers)
+  let k = dyadic(factor)
+  let intercept = dyadic(origin)
+    .plus(dyadic(-origin).times(k))
+    .plus(dyadic(offset))
+  map_timeline(g, fn(t) { dyadic(t).times(k).plus(intercept).rounded() })
 }
 
 ///|
@@ -56,56 +36,66 @@ pub fn scale(g : Grid, factor : Double) -> Grid raise GridError {
 }
 
 ///|
-/// Rebase the grid without changing durations.
+/// Rebase the grid without first rounding the translation or elapsed time.
 pub fn rebase(g : Grid, new_start : Double) -> Grid raise GridError {
   validate(g)
   guard finite(new_start) else { raise Invalid("nonfinite target origin") }
   if new_start == g.start {
     return copy_grid(g)
   }
-  let f = fn(t : Double) { new_start + (t - g.start) }
-  let end = f(g.end)
-  let tiers : Array[Tier] = []
-  for t in g.tiers {
-    match t {
-      Intervals(n, _, _, xs) =>
-        tiers.push(
-          interval_tier(
-            n,
-            new_start,
-            end,
-            xs.map(fn(x) {
-              { start: f(x.start), end: f(x.end), label: x.label, }
-            }),
-          ),
-        )
-      Points(n, _, _, xs) =>
-        tiers.push(map_point_times(n, xs, g.start, g.end, new_start, end, f))
-    }
+  if new_start == 0 {
+    return map_timeline(g, fn(t) { t - g.start })
   }
-  grid(new_start, end, tiers)
+  if g.start == 0 {
+    return map_timeline(g, fn(t) { t + new_start })
+  }
+  let delta = dyadic(new_start).plus(dyadic(-g.start))
+  map_timeline(g, fn(t) { dyadic(t).plus(delta).rounded() })
 }
 
 ///|
-// An interior event that rounds to an endpoint is no longer distinguishable
-// from a real seam point. Reject it before concatenation could discard it.
-fn map_point_times(
-  name : String,
-  xs : Array[Point],
-  start : Double,
-  end : Double,
-  mapped_start : Double,
-  mapped_end : Double,
-  f : (Double) -> Double,
-) -> Tier raise GridError {
-  let out : Array[Point] = []
-  for x in xs {
-    let time = f(x.time)
-    guard (x.time == start || time > mapped_start) &&
-      (x.time == end || time < mapped_end) else {
-      raise Invalid("point collapsed onto a domain endpoint")
+// An increasing map rounded once is monotone. Detect loss of strict order
+// globally, not just within one tier, so two different boundaries cannot be
+// reported as an exact match. Endpoints and signed zeros use the same rule.
+fn map_timeline(g : Grid, f : (Double) -> Double) -> Grid raise GridError {
+  let seen : Map[Int64, Double] = Map([])
+  let mapped = fn(t : Double) -> Double raise GridError {
+    let y = f(t)
+    guard finite(y) else { raise Invalid("nonfinite mapped time") }
+    let key = if y == 0 { 0L } else { y.reinterpret_as_int64() }
+    match seen.get(key) {
+      Some(old) =>
+        if old != t {
+          raise Invalid("distinct times collapsed after transformation")
+        }
+      None => seen[key] = t
     }
-    out.push({ time, label: x.label, })
+    y
   }
-  point_tier(name, mapped_start, mapped_end, out)
+  let a = mapped(g.start)
+  let b = mapped(g.end)
+  span(a, b)
+  let tiers : Array[Tier] = []
+  for tier in g.tiers {
+    match tier {
+      Intervals(n, _, _, xs) => {
+        let out : Array[Interval] = []
+        let mut start = a
+        for x in xs {
+          let end = mapped(x.end)
+          out.push({ start, end, label: x.label, })
+          start = end
+        }
+        tiers.push(interval_tier(n, a, b, out))
+      }
+      Points(n, _, _, xs) => {
+        let out : Array[Point] = []
+        for x in xs {
+          out.push({ time: mapped(x.time), label: x.label, })
+        }
+        tiers.push(point_tier(n, a, b, out))
+      }
+    }
+  }
+  grid(a, b, tiers)
 }

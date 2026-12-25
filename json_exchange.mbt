@@ -65,7 +65,8 @@ fn json_string(j : Json) -> String raise GridError {
 ///|
 fn json_number(j : Json) -> Double raise GridError {
   match j {
-    Number(n, ..) => {
+    Number(n, repr=Some(s)) => validate_time_literal(n, s)
+    Number(n, repr=None) => {
       guard finite(n) else { raise Invalid("nonfinite JSON time") }
       n
     }
@@ -149,7 +150,11 @@ pub fn parse_json(
     raise Invalid("JSON text budget exceeded")
   }
   check_json_depth(text)
-  let j = @json.parse(text[:], reject_duplicate_keys=true) catch {
+  let j = @json.parse(
+    text[:],
+    reject_duplicate_keys=true,
+    preserve_number_repr=true,
+  ) catch {
     _ => raise Invalid("invalid JSON syntax")
   }
   from_json(j, limits~)

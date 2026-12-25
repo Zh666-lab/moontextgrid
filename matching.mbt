@@ -19,6 +19,24 @@ pub(all) struct MatchSummary {
 }
 
 ///|
+// Subtraction can round a slightly larger gap down to the tolerance. Only
+// ties at a nonzero threshold need an exact comparison. Reported delta is
+// still the ordinary binary64 difference.
+fn beyond_tolerance(
+  later : Double,
+  earlier : Double,
+  gap : Double,
+  tolerance : Double,
+) -> Bool {
+  gap > tolerance ||
+  (
+    tolerance > 0 &&
+    gap == tolerance &&
+    dyadic(later).plus(dyadic(-earlier)).plus(dyadic(-tolerance)).m > 0N
+  )
+}
+
+///|
 /// Earliest-compatible greedy matching of sorted timestamps maximizes cardinality.
 /// Labels do not constrain matching; same_label records categorical disagreement.
 /// Scores are zero for an empty denominator, including two empty sequences.
@@ -40,9 +58,9 @@ pub fn match_points(
       let mut j = 0
       while i < xs.length() && j < ys.length() {
         let delta = ys[j].time - xs[i].time
-        if delta < -tolerance {
+        if beyond_tolerance(xs[i].time, ys[j].time, -delta, tolerance) {
           j += 1
-        } else if delta > tolerance {
+        } else if beyond_tolerance(ys[j].time, xs[i].time, delta, tolerance) {
           i += 1
         } else {
           matches.push({
@@ -97,6 +115,8 @@ pub fn boundaries(t : Tier) -> Tier raise GridError {
 }
 
 ///|
+/// Compare internal boundary times only. Both synthetic point labels are
+/// empty, so same_label is always true here; use agreement for interval labels.
 pub fn match_boundaries(
   reference : Tier,
   hypothesis : Tier,

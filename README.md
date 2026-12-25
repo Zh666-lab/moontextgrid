@@ -1,6 +1,6 @@
 # MoonTextGrid
 
-纯 MoonBit 的 **Praat TextGrid 语言时间标注库**，模块为 `Zh666-lab/moontextgrid@0.2.3`，MIT 许可证。
+纯 MoonBit 的 **Praat TextGrid 语言时间标注库**，模块为 `Zh666-lab/moontextgrid@0.2.4`，MIT 许可证。
 
 语料维护者可以导入并规范化标注；媒体片段工具可以编辑、裁剪和拼接标注；语音训练与评估团队可以导出结构化数据、统计覆盖时长并比较两份标注。核心库只处理内存中的数据，不依赖音频、文件系统、Python 或外部服务。
 
@@ -32,13 +32,13 @@
 
 ## 环境与安装
 
-使用 **moonc 1.0.0-rc2+ca74ebe6d** 及配套 core、moon/moonrun `0.1.20261207`。CI 固定同一版本、校验官方归档 SHA-256，并在 Ubuntu 24.04 检查 `wasm-gc`、`wasm`、`js`、`native`。JS 需要 Node.js；native 需要 C 编译器。Windows 本地验收使用 wasm-gc/wasm/JS，Linux native 使用 GCC；没有承诺 Windows MSVC 验收。
+使用 **moonc 1.0.0-rc3+59b6157b9** 及配套 core、moon/moonrun `0.1.20261218`。CI 固定同一版本、校验官方归档 SHA-256，并在 Ubuntu 24.04 检查 `wasm-gc`、`wasm`、`js`、`native`。JS 需要 Node.js；native 需要 C 编译器。Windows 本地验收使用 wasm-gc/wasm/JS，Linux native 使用 GCC；没有承诺 Windows MSVC 验收。
 
 Linux x86-64 可执行：
 
 ```sh
-bash scripts/install-moon.sh "$HOME/.local/share/moontextgrid-1.0.0-rc2"
-export MOON_HOME="$HOME/.local/share/moontextgrid-1.0.0-rc2"
+bash scripts/install-moon.sh "$HOME/.local/share/moontextgrid-1.0.0-rc3"
+export MOON_HOME="$HOME/.local/share/moontextgrid-1.0.0-rc3"
 export MOON_TOOLCHAIN_ROOT="$MOON_HOME"
 export PATH="$MOON_HOME/bin:$PATH"
 moon version --all
@@ -54,7 +54,7 @@ moon version --all
 name = "demo/textgrid_consumer"
 version = "0.1.0"
 import {
-  "Zh666-lab/moontextgrid@0.2.3",
+  "Zh666-lab/moontextgrid@0.2.4",
 }
 ```
 
@@ -153,9 +153,10 @@ moon run examples/compatibility
 
 - 文档模型允许有限有序的独立声明域和域外条目，仍要求区间正长度且相邻、点时间唯一递增；严格编辑模型要求有限正时长、各层与网格同域，区间完整覆盖且点在闭域内。原 `parse_text` / `parse_bytes` 继续要求严格模型；通用导入使用 `parse_document` / `parse_document_bytes`。层名可重复，以索引定位。
 - TextGrid 按自由数值、引号字符串和存在标志读取；展示索引不影响语义，`!` 开始的行尾注释不作为数据。输出规范化布局，不保留原缩进、注释或数值字面形式。
-- 时间为 IEEE-754 Double，边界相等使用精确比较，不自动吸附。运算结果若溢出、区间塌缩、点重合或内部点被舍入到域端点，会报 `GridError`。显著不同比例的数据应先选择合适时间原点和单位。
+- 时间为 IEEE-754 Double，边界相等使用精确比较，不自动吸附。仿射变换与重定位按输入的二进制值计算，最后只舍入一次。溢出或不同原时刻映射到同一时刻（包括跨层）会报 `GridError`。显著不同比例的数据应先选择合适时间原点和单位。
 - 查询内部边界归右侧区间，最终右端点归最后区间；裁剪保留窗口两端的点。拼接要求层数、名称、顺序、类型相同；接缝同标签点去重，冲突标签报错。
-- 连续一致率含空标签；κ 只在两份标注始终为同一个常量标签时返回 `None`，不由舍入后的 `expected` 判定。点/边界匹配只按时间，记录标签是否相同，贪心策略最大化匹配数；不承诺最小总时间差。空分母的 precision/recall/F1 均为 0。
+- 连续一致率含空标签；κ 只在两份标注始终为同一个常量标签时返回 `None`，不由舍入后的 `expected` 判定。点与边界都按时间贪心匹配，最大化匹配数。`same_label` 仅对真实点比较标签；内部边界由空标签点表示，该字段恒为 `true`，不代表两侧区间标签相同。请用 `agreement` 比较区间标签。匹配不承诺最小总时间差。空分母的 precision/recall/F1 均为 0。
+- TextGrid 允许 `s = 0 e = 2` 一类展示字段；`!` 只在词首引入行注释。`0.1s` 等污染的数字会被拒绝。TextGrid、CSV、JSON 文本均拒绝非零时间下溢为零，仍接受真正的零和可表示的次正规值。
 - 默认预算为 8,000,000 UTF-16 单元、1,000,000 TextGrid token、1,000 层、总计 100,000 条目。JSON 深度上限 16，拒绝重复键；CSV 为本项目的记录模式。预算不等于进程内存上限，已经构建的模型由调用者负责控制大小。
 - 纯数据函数返回独立数组；公开结构仍可由调用者修改，后续严格操作会重新校验。错误消息不回显标注内容。
 
@@ -169,6 +170,8 @@ moon test --deny-warn --target wasm-gc
 moon build --deny-warn --target wasm-gc
 # 可将 target 分别换为 wasm、js、native；native 需 C 编译器。
 ```
+
+`python3 tools/timeline_oracle.py --target wasm-gc` 使用 Python 标准库 `Fraction` 独立核算 512 组时间映射，验证端点、内部点及必须报错的精度塌缩；可用 `--seed` 更换样本。
 
 测试覆盖模型/所有权、长短格式、中文与代理项、畸形编码、资源预算、编辑失败与原数据保护、时间变换、裁剪拼接、重叠、统计、匹配、JSON/CSV，以及原创外部互操作向量。还包括 1,024 组点匹配与穷举最优解对照、二次区间交集基线和 32 组多格式不变量。
 
