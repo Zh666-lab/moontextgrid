@@ -67,3 +67,65 @@ test "zero mantissas and representable subnormal timestamps stay valid" {
     }
   }
 }
+
+///|
+test "dot-prefixed display words leave TextGrid data intact" {
+  let header = "File type = \"ooTextFile\"\nObject class = \"TextGrid\"\n\nxmin = 0\nxmax = 2\n"
+  let tiers =
+    #|tiers? <exists>
+    #|size = 1
+    #|item []:
+    #|item [1]:
+    #|class = "IntervalTier"
+    #|name = "words"
+    #|xmin = 0
+    #|xmax = 2
+    #|intervals: size = 1
+    #|intervals [1]:
+    #|xmin = 0
+    #|xmax = 2
+    #|text = "OK"
+    #|
+  assert_eq(numeric_sample("0 .01s 2"), numeric_sample("0 2"))
+  let doc = parse_document(header + tiers)
+  let grid = parse_text(header + tiers)
+  for
+    note in [
+      "frame step = .1s\n", "frames every .01s\r\n", "source = .1.wav\r", ".3-s\t.25ms .2秒 ",
+      "! frame step = .1s\n",
+    ] {
+    let input = header + note + tiers
+    assert_eq(parse_document(input), doc)
+    assert_eq(parse_text(input), grid)
+    for encoding in [Utf8, Utf16LE, Utf16BE] {
+      let bytes = encode_text(input, encoding~)
+      assert_eq(parse_document_bytes(bytes), doc)
+      assert_eq(parse_bytes(bytes), grid)
+    }
+  }
+}
+
+///|
+test "dot-prefixed words cannot supply missing times or conceal other tokens" {
+  for bad in [".1s", "0.1s", "+.1s", "-.1s", ".1e", ".1e-", ".1.2", ".1e-400"] {
+    assert_true(fails(fn() raise GridError { ignore(tiny_text(bad)) }))
+  }
+  for d in ["0 xmax = .1s", "0 2 .1s! 99", "0 2 .1s 0.1s"] {
+    assert_true(fails(fn() raise GridError { ignore(numeric_sample(d)) }))
+  }
+  assert_eq(tiny_text(".5"), tiny_text("0.5"))
+  assert_eq(tiny_text(".5e-1"), tiny_text("0.05"))
+}
+
+///|
+test "dot-prefixed display words never consume data token slots" {
+  let limits = { ..default_limits(), tokens: 2, }
+  let ts = tokenize(".01s 1 .1s \".1s\" .1s", limits)
+  assert_eq(ts.length(), 2)
+  assert_eq(ts[0].text, "1")
+  assert_true(ts[1].quoted)
+  assert_eq(ts[1].text, ".1s")
+  assert_true(
+    fails(fn() raise GridError { ignore(tokenize(".1s 1 2 3", limits)) }),
+  )
+}

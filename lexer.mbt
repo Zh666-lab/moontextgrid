@@ -73,14 +73,19 @@ fn tokenize(text : String, limits : Limits) -> Array[Token] raise GridError {
           text[i + 1] <= 57
         )
       ) {
-      // Exponent letters only have meaning inside a number. A display
-      // label such as `e` or `...` is not itself a numeric token.
+      // Keep standalone decimals like `.5` as data, but not display words
+      // like `.1s`. A digit or sign at the start commits to numeric validation.
       let start = i
+      let mut display_word = false
       while i < text.length() && !whitespace(text[i]) {
-        guard c == 60 || numeric_char(text[i]) else {
-          raise Invalid("invalid numeric token")
+        if c != 60 && !numeric_char(text[i]) {
+          guard c == 46 else { raise Invalid("invalid numeric token") }
+          display_word = true
         }
         i += 1
+      }
+      if display_word {
+        continue
       }
       let word = text[start:i].to_owned()
       guard c != 60 || word == "<exists>" || word == "<absent>" else {
