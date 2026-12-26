@@ -121,10 +121,7 @@ fn csv_records(
 
 ///|
 fn csv_number(s : String) -> Double raise GridError {
-  let x = @string.parse_double(s[:]) catch {
-    _ => raise Invalid("invalid CSV time")
-  }
-  validate_time_literal(x, s)
+  parse_time_literal(s, "invalid CSV time")
 }
 
 ///|

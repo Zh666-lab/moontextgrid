@@ -7,7 +7,22 @@ priv struct Token {
 
 ///|
 fn whitespace(c : UInt16) -> Bool {
-  c == 32 || c == 9 || c == 10 || c == 13 || c == 0xFEFF
+  // Praat separates free-standing values and comments on Unicode whitespace.
+  // A BOM is also accepted. Only CR/LF terminate a comment, not all separators.
+  if c <= 32 {
+    c == 32 || (c >= 9 && c <= 13)
+  } else {
+    c == 0x0085 ||
+    c == 0x00A0 ||
+    c == 0x1680 ||
+    (c >= 0x2000 && c <= 0x200A) ||
+    c == 0x2028 ||
+    c == 0x2029 ||
+    c == 0x202F ||
+    c == 0x205F ||
+    c == 0x3000 ||
+    c == 0xFEFF
+  }
 }
 
 ///|
@@ -129,17 +144,62 @@ fn Reader::string(self : Reader) -> String raise GridError {
 fn Reader::number(self : Reader) -> Double raise GridError {
   let t = self.take()
   guard !t.quoted else { raise Invalid("expected unquoted time") }
-  let x = @string.parse_double(t.text[:]) catch {
-    _ => raise Invalid("invalid time number")
+  parse_time_literal(t.text, "invalid time number")
+}
+
+///|
+// A long mantissa can cancel an equally large exponent. A converter that
+// caps the exponent before combining them may silently return a finite,
+// nonzero value even when the original literal is far out of range.
+// Syntax has already been checked by the input parser. Count the power of
+// the first nonzero digit without constructing an unbounded integer.
+fn check_decimal_order(s : String) -> Unit raise GridError {
+  let mut order = 0L
+  let mut fraction = false
+  let mut significant = false
+  let mut in_exponent = false
+  let mut negative = false
+  let mut exponent = 0L
+  // Beyond this, even shifting by the entire mantissa cannot restore range.
+  let limit = s.length().to_int64() + 324L
+  for c in s.iter() {
+    if c == 'e' || c == 'E' {
+      in_exponent = true
+    } else if c == '.' {
+      fraction = true
+    } else if in_exponent && c == '-' {
+      negative = true
+    } else if c >= '0' && c <= '9' {
+      if in_exponent {
+        if exponent < limit {
+          exponent = exponent * 10L + (c.to_int() - 48).to_int64()
+        }
+      } else {
+        if fraction && !significant {
+          order -= 1L
+        } else if !fraction && significant {
+          order += 1L
+        }
+        significant = significant || c != '0'
+      }
+    }
   }
-  validate_time_literal(x, t.text)
+  let adjusted = if negative { order - exponent } else { order + exponent }
+  // The converter still decides rounding at both edge orders.
+  guard !significant || (adjusted >= -324L && adjusted <= 308L) else {
+    raise Invalid("timestamp out of range")
+  }
 }
 
 ///|
 // A nonzero mantissa rounded to zero can turn an event into a seam point.
 // Do not mistake exponent digits in an actual zero (0e-400) for the mantissa.
-fn validate_time_literal(x : Double, s : String) -> Double raise GridError {
+fn parse_time_literal(s : String, message : String) -> Double raise GridError {
+  let x = @string.parse_double(s[:]) catch { _ => raise Invalid(message) }
   guard finite(x) else { raise Invalid("nonfinite time") }
+  if x != 0 && s.length() > 324 {
+    check_decimal_order(s)
+  }
   if x == 0 {
     for c in s.iter() {
       if c == 'e' || c == 'E' {

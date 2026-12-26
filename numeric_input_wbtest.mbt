@@ -129,3 +129,81 @@ test "dot-prefixed display words never consume data token slots" {
     fails(fn() raise GridError { ignore(tokenize(".1s 1 2 3", limits)) }),
   )
 }
+
+///|
+fn zeroes(n : Int32) -> String {
+  let b = StringBuilder()
+  for _ in 0..<n {
+    b.write_char('0')
+  }
+  b.to_string()
+}
+
+///|
+test "Long times reject clipped exponents in all importers" {
+  let z = zeroes(65536)
+  for
+    s in [
+      "0.\{z}1e655360",
+      "0.\{z}1e655369",
+      "0.\{z}1e655370",
+      "1\{z}e-655360",
+      "0.\{z}1e+65537x",
+      "0.\{z}1e+",
+      "0.\{z}.1e65537",
+    ] {
+    assert_true(fails(fn() raise GridError { ignore(tiny_text(s)) }))
+    assert_true(fails(fn() raise GridError { ignore(tiny_csv(s)) }))
+    assert_true(fails(fn() raise GridError { ignore(tiny_json(s)) }))
+  }
+  let text = "\"ooTextFile\" \"TextGrid\" 0 1 <exists> 1 \"TextTier\" \"p\" 0 1 1 0.\{z}1e655360 \"a\""
+  assert_true(fails(fn() raise GridError { ignore(parse_document(text)) }))
+  assert_true(
+    fails(fn() raise GridError {
+      ignore(parse_bytes(encode_text(text, encoding=Utf16BE)))
+    }),
+  )
+}
+
+///|
+test "Long times preserve exact cancellation, zero, subnormals and rounding" {
+  let z = zeroes(65536)
+  let tie = "0.500000000000000055511151231257827021181583404541015625"
+  for
+    pair in [
+      ("0.\{z}1e65536", "0.1"),
+      ("0.\{z}1E+65537", "1"),
+      ("0.\{z}0e655360", "0"),
+      ("1\{z}e-65536", "1"),
+      ("0.\{z}5e65213", "5e-324"),
+      ("0.\{z}\{zeroes(589824)}1e655360", "0.1"),
+      ("\{tie}\{z}", "0.5"),
+      ("\{tie}\{z}1", "0.5000000000000001"),
+    ] {
+    let (s, expected) = pair
+    let g = tiny_text(expected)
+    assert_eq(tiny_text(s), g)
+    assert_eq(tiny_csv(s), g)
+    assert_eq(tiny_json(s), g)
+  }
+}
+
+///|
+test "Long JSON exponents keep real interval boundaries and agreement" {
+  let prefix = "0.\{zeroes(100000)}"
+  let a = "\{prefix}1e100001"
+  let s = "{\"schema\":\"moontextgrid/1\",\"start\":0,\"end\":2,\"tiers\":[{\"kind\":\"interval\",\"name\":\"x\",\"start\":0,\"end\":2,\"entries\":[[0,\{a},\"A\"],[\{a},2,\"B\"]]}]}"
+  let base = interval_tier("x", 0, 2, [
+    { start: 0, end: 1, label: "A", },
+    { start: 1, end: 2, label: "B", },
+  ])
+  let actual = parse_json(s).tiers[0]
+  assert_eq(agreement(base, actual).kappa, Some(1.0))
+  assert_eq(match_boundaries(base, actual, 0).f1, 1.0)
+  assert_eq(actual, base)
+  assert_eq(tiny_json(a), tiny_text("1"))
+  assert_eq(tiny_json("1\{zeroes(100001)}e-100001"), tiny_csv("1"))
+  assert_true(
+    fails(fn() raise GridError { ignore(tiny_json("\{prefix}2e100309")) }),
+  )
+}

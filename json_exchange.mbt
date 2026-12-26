@@ -65,7 +65,10 @@ fn json_string(j : Json) -> String raise GridError {
 ///|
 fn json_number(j : Json) -> Double raise GridError {
   match j {
-    Number(n, repr=Some(s)) => validate_time_literal(n, s)
+    // JSON conversion can cap an exponent before it cancels leading zeroes.
+    // Use the original lexeme just as for TextGrid and CSV, even if the
+    // cached Double looks finite and falls inside the tier domain.
+    Number(_, repr=Some(s)) => parse_time_literal(s, "invalid JSON time")
     Number(n, repr=None) => {
       guard finite(n) else { raise Invalid("nonfinite JSON time") }
       n
