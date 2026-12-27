@@ -1,6 +1,6 @@
 # MoonTextGrid
 
-纯 MoonBit 的 **Praat TextGrid 语言时间标注库**，模块为 `Zh666-lab/moontextgrid@0.2.9`，MIT 许可证。
+纯 MoonBit 的 **Praat TextGrid 语言时间标注库**，模块为 `Zh666-lab/moontextgrid@0.2.10`，MIT 许可证。
 
 语料维护者可以导入并规范化标注；媒体片段工具可以编辑、裁剪和拼接标注；语音训练与评估团队可以导出结构化数据、统计覆盖时长并比较两份标注。核心库只处理内存中的数据，不依赖音频、文件系统、Python 或外部服务。
 
@@ -30,6 +30,8 @@
 - 完全一致且至少有两个类别时，`kappa` 为 `Some(1)`；两份标注始终为同一个单一标签时，κ 的分母为零，返回 `None`，而不是凭空报告 1。两个不同的常量标签返回 `Some(0)`。
 - 极端不均衡时，公开的 `Double` 型 observed/expected 可能都舍入为 1，但 κ 仍可有定义；不要用显示出的舍入值反算 κ。没有用 epsilon 把少数类别抹去，也没有把错误 κ 简单截断至合法范围。
 
+**拼接后的 Boundary F1**：把 `A[0,2) | B[2,3]` 在第 1 秒切开，再用 `concatenate` 拼回，两个 `A` 之间的接缝会保留。`match_boundaries` 统计所有内部边界，容差为 0 时，拼接层的 `{1, 2}` 与原层的 `{2}` 只匹配一处，F1 为 `2/3`。若只评估标签切换，先对两层分别调用 `coalesce`，本例 F1 恢复为 `1`。各时刻的标签没变，`agreement` 给出的 Cohen κ 在合并前后均为 `Some(1)`。
+
 `summarize` 直接用有标签区间的精确总时长计算覆盖率，不再相加已经舍入的各标签时长。全标注区间层的覆盖率为 1，点层为 0。极短空白仍可能在最终 `Double` 中不可见；如需确认没有空标签，请比较 `labelled_entries` 与 `entries`。`longest_intervals` 按端点的精确差值排序，仅真正等长时保留原顺序。
 
 `python tools/agreement_oracle.py` 使用 Python 标准库 `Fraction` 的精确有理数和独立的两两交集算法，逐项核对 745 组原创样本的输入、混淆表、边际相关指标、κ、标签时长、覆盖率和最长区间顺序；该开发测试不增加库的运行时依赖。
@@ -58,7 +60,7 @@ moon version --all
 name = "demo/textgrid_consumer"
 version = "0.1.0"
 import {
-  "Zh666-lab/moontextgrid@0.2.9",
+  "Zh666-lab/moontextgrid@0.2.10",
 }
 ```
 
